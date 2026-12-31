@@ -1,6 +1,7 @@
 import asyncio
 
 from pyrogram import Client
+from pyrogram.errors import FloodWait
 from pyrogram.types import BotCommand
 from config import API_ID, API_HASH, BOT_TOKEN
 
@@ -34,7 +35,23 @@ class Bot(Client):
         )
 
     async def start(self):
-        await super().start()
+        # Telegram login par flood-wait de to crash-loop mat banao:
+        # process zinda rakho, wait khatam hote hi khud start ho jao.
+        for attempt in range(1, 7):
+            try:
+                await super().start()
+                break
+            except FloodWait as e:
+                wait = e.value + 15
+                print(
+                    f"Telegram flood-wait on login: {e.value}s. "
+                    f"Bot {wait}s wait karke dobara try karega "
+                    f"(attempt {attempt}/6). Redeploy/restart mat karo.",
+                    flush=True,
+                )
+                if attempt == 6:
+                    raise
+                await asyncio.sleep(wait)
         try:
             await self.set_bot_commands(BOT_COMMANDS)
         except Exception as e:
