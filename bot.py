@@ -13,6 +13,11 @@ BOT_COMMANDS = [
     BotCommand("autoforward", "Auto-forward new posts from a private group"),
     BotCommand("autoforward_status", "Check auto-forward status"),
     BotCommand("autoforward_stop", "Stop auto-forward"),
+    BotCommand("ping", "Check if the bot is alive"),
+    BotCommand("id", "Get your ID and chat ID"),
+    BotCommand("status", "Check bot, login and auto-forward status"),
+    BotCommand("broadcast", "Admin only: message all users"),
+    BotCommand("users", "Admin only: total users count"),
 ]
 
 class Bot(Client):

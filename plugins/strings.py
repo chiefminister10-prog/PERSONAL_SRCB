@@ -37,4 +37,21 @@ __private group/channel ke naye posts apne destination par automatic bhejne ke l
 
 __pehle /login usi account se karo jo private group ka member hai, aur destination me bot ko admin banao. link wali post se purane posts bhi chahiye to aakhir me `from` lagao (max 100).__
 
-__status: /autoforward_status • band karna: /autoforward_stop__"""
+__status: /autoforward_status • band karna: /autoforward_stop__
+
+**__OTHER COMMANDS__**
+
+```
+/ping - bot chal raha hai ya nahi
+/id - tumhari aur chat ki ID
+/status - bot, login aur auto-forward status
+```
+
+**__ADMIN COMMANDS__**
+
+```
+/users - total users count
+/broadcast message - sab users ko message
+```
+
+__broadcast ke liye kisi photo/video message par reply karke sirf /broadcast bhi bhej sakte ho.__"""
