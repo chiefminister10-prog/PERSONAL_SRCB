@@ -25,4 +25,16 @@ https://t.me/xxxx/1001-1010
 https://t.me/c/xxxx/101 - 120
 ```
 
-__note that space in between doesn't matter__"""
+__note that space in between doesn't matter__
+
+**__AUTO-FORWARD__**
+
+__private group/channel ke naye posts apne destination par automatic bhejne ke liye:__
+
+```
+/autoforward https://t.me/c/1234567890/55 -1009876543210
+```
+
+__pehle /login usi account se karo jo private group ka member hai, aur destination me bot ko admin banao. link wali post se purane posts bhi chahiye to aakhir me `from` lagao (max 100).__
+
+__status: /autoforward_status • band karna: /autoforward_stop__"""

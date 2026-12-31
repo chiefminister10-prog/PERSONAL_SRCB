@@ -1,3 +1,5 @@
+import asyncio
+
 from pyrogram import Client
 from pyrogram.types import BotCommand
 from config import API_ID, API_HASH, BOT_TOKEN
@@ -8,6 +10,9 @@ BOT_COMMANDS = [
     BotCommand("login", "Login with your Telegram string session"),
     BotCommand("logout", "Logout from your current session"),
     BotCommand("cancel", "Cancel any ongoing operation"),
+    BotCommand("autoforward", "Auto-forward new posts from a private group"),
+    BotCommand("autoforward_status", "Check auto-forward status"),
+    BotCommand("autoforward_stop", "Stop auto-forward"),
 ]
 
 class Bot(Client):
@@ -29,6 +34,11 @@ class Bot(Client):
             await self.set_bot_commands(BOT_COMMANDS)
         except Exception as e:
             print(f"Failed to set bot commands: {e}")
+        try:
+            from plugins.autoforward import restore_autoforwards
+            asyncio.create_task(restore_autoforwards(self))
+        except Exception as e:
+            print(f"Failed to restore auto-forwards: {e}")
         print('Bot Started Powered By @B3ASTX_BOTS')
 
     async def stop(self, *args):
