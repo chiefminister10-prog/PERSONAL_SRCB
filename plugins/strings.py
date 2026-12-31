@@ -29,13 +29,13 @@ __note that space in between doesn't matter__
 
 **__AUTO-FORWARD__**
 
-__private group/channel ke naye posts apne destination par automatic bhejne ke liye:__
+__private group/channel ke naye posts apne destination par automatic bhejne ke liye sirf ye bhejo:__
 
 ```
-/autoforward https://t.me/c/1234567890/55 -1009876543210
+/autoforward
 ```
 
-__pehle /login usi account se karo jo private group ka member hai, aur destination me bot ko admin banao. link wali post se purane posts bhi chahiye to aakhir me `from` lagao (max 100).__
+__bot pehle destination channel/group ka ID maangega, phir source post ka link. pehle /login usi account se karo jo private group ka member hai, aur destination me bot ko admin banao. link wali post se purane posts bhi chahiye to link ke baad `from` likho (max 100).__
 
 __status: /autoforward_status • band karna: /autoforward_stop__
 

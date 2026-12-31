@@ -18,15 +18,16 @@ MAX_FILE_SIZE = 1950 * 1024 * 1024  # bot upload limit ke neeche rakho
 
 USAGE = (
     "**Auto-forward setup**\n\n"
-    "`/autoforward <private group post link> <destination ID>`\n\n"
-    "Example:\n"
-    "`/autoforward https://t.me/c/1234567890/55 -1009876543210`\n\n"
+    "Sirf `/autoforward` bhejo, bot step-by-step maangega:\n"
+    "**Step 1:** Destination channel/group ka ID\n"
+    "**Step 2:** Source private group ki post ka link\n\n"
     "• Pehle `/login` usi account se karo jo private group ka member hai\n"
     "• Destination channel/group me bot ko **admin** banao\n"
     "• Sirf setup ke baad ke naye posts jayenge\n"
-    "• Link wale post se purane posts bhi chahiye to aakhir me `from` lagao "
-    f"(max {BACKFILL_LIMIT} posts):\n"
-    "`/autoforward https://t.me/c/1234567890/55 -1009876543210 from`\n\n"
+    "• Link wale post se purane posts bhi chahiye to link ke baad `from` "
+    f"likho (max {BACKFILL_LIMIT} posts)\n\n"
+    "Ek saath bhi de sakte ho:\n"
+    "`/autoforward https://t.me/c/1234567890/55 -1009876543210`\n\n"
     "Status: `/autoforward_status`  •  Band karna: `/autoforward_stop`"
 )
 
@@ -276,28 +277,44 @@ async def restore_autoforwards(bot):
         print(f"autoforward restored for {user_id}")
 
 
-@Client.on_message(filters.private & filters.command("autoforward"))
-async def autoforward_setup(client: Client, message: Message):
-    args = message.command[1:]
-    backfill = bool(args and args[-1].lower() == "from")
-    if backfill:
-        args = args[:-1]
-    if len(args) != 2:
-        return await message.reply(USAGE)
+async def _ask(client, user_id, text):
+    """User se jawab maango. Timeout par None."""
+    try:
+        return await client.ask(
+            user_id, text, filters=filters.text, timeout=300
+        )
+    except asyncio.TimeoutError:
+        return None
 
-    parsed = parse_source_link(args[0])
-    if not parsed:
-        return await message.reply(
-            "Source link galat hai. Private group/channel ki post ka link bhejo, "
-            "jaise `https://t.me/c/1234567890/55`\n\n" + USAGE
+
+async def _check_destination(client, dest_id):
+    """(dest_chat, error_text) — bot destination me admin hai ya nahi."""
+    try:
+        dest_chat = await client.get_chat(dest_id)
+        member = await client.get_chat_member(dest_chat.id, client.me.id)
+    except Exception as e:
+        return None, (
+            f"Destination check nahi hua: `{e}`\n"
+            "Bot ko destination channel/group me add karke admin banao, phir try karo."
         )
-    source_id, marker_id = parsed
-    dest_id = parse_destination(args[1])
-    if dest_id is None:
-        return await message.reply(
-            "Destination galat hai. Destination channel/group ka `-100...` ID "
-            "ya `@username` bhejo.\n\n" + USAGE
+    if member.status not in (
+        enums.ChatMemberStatus.ADMINISTRATOR,
+        enums.ChatMemberStatus.OWNER,
+    ):
+        return None, (
+            "Destination me bot admin nahi hai. Pehle bot ko destination "
+            "channel/group me **admin** banao (post karne ki permission ke saath)."
         )
+    privileges = getattr(member, "privileges", None)
+    if privileges is not None and not privileges.can_post_messages:
+        return None, (
+            "Bot destination me admin hai lekin **post karne ki permission** nahi hai. "
+            "Admin permissions me 'Post Messages' on karo."
+        )
+    return dest_chat, None
+
+
+async def _finish_setup(client, message, source_id, marker_id, dest_id, backfill):
     if dest_id == source_id:
         return await message.reply("Source aur destination ek hi chat nahi ho sakte.")
 
@@ -347,29 +364,9 @@ async def autoforward_setup(client: Client, message: Message):
             pass
 
     # destination me bot admin hai ya nahi
-    try:
-        dest_chat = await client.get_chat(dest_id)
-        member = await client.get_chat_member(dest_chat.id, client.me.id)
-        if member.status not in (
-            enums.ChatMemberStatus.ADMINISTRATOR,
-            enums.ChatMemberStatus.OWNER,
-        ):
-            return await status.edit(
-                "Destination me bot admin nahi hai. Pehle bot ko destination "
-                "channel/group me **admin** banao (post karne ki permission ke saath), "
-                "phir ye command dobara bhejo."
-            )
-        privileges = getattr(member, "privileges", None)
-        if privileges is not None and not privileges.can_post_messages:
-            return await status.edit(
-                "Bot destination me admin hai lekin **post karne ki permission** nahi hai. "
-                "Admin permissions me 'Post Messages' on karke dobara try karo."
-            )
-    except Exception as e:
-        return await status.edit(
-            f"Destination check nahi hua: `{e}`\n"
-            "Bot ko destination channel/group me add karke admin banao, phir try karo."
-        )
+    dest_chat, dest_error = await _check_destination(client, dest_id)
+    if dest_error:
+        return await status.edit(dest_error + "\nPhir `/autoforward` dobara bhejo.")
 
     note = ""
     if backfill:
@@ -403,6 +400,120 @@ async def autoforward_setup(client: Client, message: Message):
                 "(lagbhag 20 second ke andar).")
         + note
         + "\n\nStatus: `/autoforward_status`  •  Band karna: `/autoforward_stop`"
+    )
+
+
+@Client.on_message(filters.private & filters.command("autoforward"))
+async def autoforward_setup(client: Client, message: Message):
+    args = message.command[1:]
+
+    # purana tareeka: /autoforward <link> <destination> [from]
+    if args:
+        backfill = bool(args[-1].lower() == "from")
+        if backfill:
+            args = args[:-1]
+        if len(args) != 2:
+            return await message.reply(USAGE)
+        parsed = parse_source_link(args[0])
+        if not parsed:
+            return await message.reply(
+                "Source link galat hai. Private group/channel ki post ka link bhejo, "
+                "jaise `https://t.me/c/1234567890/55`\n\n" + USAGE
+            )
+        dest_id = parse_destination(args[1])
+        if dest_id is None:
+            return await message.reply(
+                "Destination galat hai. Destination channel/group ka `-100...` ID "
+                "ya `@username` bhejo.\n\n" + USAGE
+            )
+        source_id, marker_id = parsed
+        return await _finish_setup(
+            client, message, source_id, marker_id, dest_id, backfill
+        )
+
+    # naya tareeka: pehle destination ID, phir source post ka link
+    user_id = message.from_user.id
+    if not await db.get_session(user_id):
+        return await message.reply(
+            "Pehle `/login` karo — auto-forward tumhare apne account se chalega, "
+            "jo private group ka member hai. Phir `/autoforward` bhejo."
+        )
+
+    dest_id = None
+    dest_title = None
+    for _ in range(3):
+        answer = await _ask(
+            client, user_id,
+            "**Step 1/2 — Destination bhejo**\n\n"
+            "Jis channel/group me posts auto-forward karne hain, uska ID bhejo:\n"
+            "`-1009876543210` ya `@channelusername`\n\n"
+            "Dhyan rahe: us destination me bot **admin** hona chahiye, "
+            "post karne ki permission ke saath.\n"
+            "Setup band karna hai to `/cancel` bhejo.",
+        )
+        if answer is None:
+            return await message.reply(
+                "Time khatam ho gaya, setup band kar diya. Dobara `/autoforward` bhejo."
+            )
+        if answer.text.strip().lower() == "/cancel":
+            return await answer.reply("**Auto-forward setup cancel kar diya.**")
+        dest_id = parse_destination(answer.text)
+        if dest_id is None:
+            await answer.reply(
+                "Ye destination samajh nahi aaya. `-100...` wala ID ya "
+                "`@username` bhejo."
+            )
+            continue
+        dest_chat, dest_error = await _check_destination(client, dest_id)
+        if dest_error:
+            await answer.reply(dest_error + "\nTheek karke destination dobara bhejo.")
+            dest_id = None
+            continue
+        dest_id = dest_chat.id
+        dest_title = getattr(dest_chat, "title", str(dest_chat.id))
+        break
+    if dest_id is None:
+        return await message.reply(
+            "Destination set nahi hua, setup band kar diya. "
+            "Bot ko destination me admin banakar dobara `/autoforward` bhejo."
+        )
+
+    for _ in range(3):
+        answer = await _ask(
+            client, user_id,
+            f"**Step 2/2 — Source post ka link bhejo**\n\n"
+            f"Destination set ho gaya: **{dest_title}** ✅\n\n"
+            "Ab jis private group/channel se auto-forward karna hai, "
+            "uski kisi post ka link bhejo:\n"
+            "`https://t.me/c/1234567890/55`\n\n"
+            "Link wali post se purane posts bhi chahiye to link ke baad "
+            "`from` likho, jaise:\n"
+            "`https://t.me/c/1234567890/55 from`\n"
+            "Setup band karna hai to `/cancel` bhejo.",
+        )
+        if answer is None:
+            return await message.reply(
+                "Time khatam ho gaya, setup band kar diya. Dobara `/autoforward` bhejo."
+            )
+        text = answer.text.strip()
+        if text.lower() == "/cancel":
+            return await answer.reply("**Auto-forward setup cancel kar diya.**")
+        backfill = text.lower().endswith(" from")
+        if backfill:
+            text = text[:-5].strip()
+        parsed = parse_source_link(text)
+        if not parsed:
+            await answer.reply(
+                "Ye link samajh nahi aaya. Private group/channel ki post ka "
+                "link bhejo, jaise `https://t.me/c/1234567890/55`"
+            )
+            continue
+        source_id, marker_id = parsed
+        return await _finish_setup(
+            client, answer, source_id, marker_id, dest_id, backfill
+        )
+    return await message.reply(
+        "Source link set nahi hua, setup band kar diya. Dobara `/autoforward` bhejo."
     )
 
 
