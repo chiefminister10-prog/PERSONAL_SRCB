@@ -67,6 +67,12 @@ class Database:
             {'$set': {'last_id': int(last_id)}},
         )
 
+    async def update_autoforward_fields(self, user_id, fields):
+        await self.af_col.update_one(
+            {'user_id': int(user_id)},
+            {'$set': fields},
+        )
+
     async def set_autoforward_enabled(self, user_id, enabled):
         await self.af_col.update_one(
             {'user_id': int(user_id)},

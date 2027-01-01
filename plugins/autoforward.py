@@ -24,8 +24,9 @@ USAGE = (
     "• Pehle `/login` usi account se karo jo private group ka member hai\n"
     "• Destination channel/group me bot ko **admin** banao\n"
     "• Sirf setup ke baad ke naye posts jayenge\n"
-    "• Link wale post se purane posts bhi chahiye to link ke baad `from` "
-    f"likho (max {BACKFILL_LIMIT} posts)\n\n"
+    "• Purane posts chahiye to link ke baad `from` likho — us post se "
+    "latest tak saare aayenge\n"
+    "• Range bhi de sakte ho: `https://t.me/c/1234567890/50-60`\n\n"
     "Ek saath bhi de sakte ho:\n"
     "`/autoforward https://t.me/c/1234567890/55 -1009876543210`\n\n"
     "Status: `/autoforward_status`  •  Band karna: `/autoforward_stop`"
@@ -43,6 +44,21 @@ def parse_source_link(link):
     chat_id = int("-100" + match.group(1))
     message_id = int(match.group(3) or match.group(2))
     return chat_id, message_id
+
+
+def parse_source_range(link):
+    """Range link: t.me/c/<chat>/<from>-<to> ya topic wala
+    t.me/c/<chat>/<topic>/<from>-<to>. (chat_id, from_id, to_id) ya None."""
+    match = re.search(
+        r"(?:t\.me|telegram\.me)/c/(\d+)/(?:\d+/)?(\d+)\s*-\s*(\d+)", link or ""
+    )
+    if not match:
+        return None
+    chat_id = int("-100" + match.group(1))
+    from_id, to_id = int(match.group(2)), int(match.group(3))
+    if to_id < from_id:
+        from_id, to_id = to_id, from_id
+    return chat_id, from_id, to_id
 
 
 def parse_destination(raw):
@@ -185,6 +201,23 @@ async def _run(bot, user_id, config, session):
                 async for latest in acc.get_chat_history(source_id, limit=1):
                     latest_id = latest.id
 
+                end_id = config.get("end_id")
+                if end_id and last_id >= end_id:
+                    # range khatam: beech ke purane posts skip karke
+                    # setup ke time ke latest se aage ke naye posts lo
+                    skip_to = config.get("skip_to") or last_id
+                    if last_id < skip_to:
+                        last_id = skip_to
+                        await db.update_autoforward_last(user_id, last_id)
+                    config["end_id"] = None
+                    config["skip_to"] = None
+                    await db.update_autoforward_fields(
+                        user_id, {"end_id": None, "skip_to": None}
+                    )
+                    end_id = None
+                if end_id:
+                    latest_id = min(latest_id, end_id)
+
                 if latest_id > last_id:
                     end_id = min(latest_id, last_id + BATCH_LIMIT)
                     for message_id in range(last_id + 1, end_id + 1):
@@ -314,7 +347,7 @@ async def _check_destination(client, dest_id):
     return dest_chat, None
 
 
-async def _finish_setup(client, message, source_id, marker_id, dest_id, backfill):
+async def _finish_setup(client, message, source_id, marker_id, dest_id, backfill, end_id=None):
     if dest_id == source_id:
         return await message.reply("Source aur destination ek hi chat nahi ho sakte.")
 
@@ -369,14 +402,25 @@ async def _finish_setup(client, message, source_id, marker_id, dest_id, backfill
         return await status.edit(dest_error + "\nPhir `/autoforward` dobara bhejo.")
 
     note = ""
-    if backfill:
+    if end_id:
+        end_id = min(end_id, latest_id)
         last_id = marker_id - 1
-        if latest_id - last_id > BACKFILL_LIMIT:
-            last_id = latest_id - BACKFILL_LIMIT
-            note = (
-                f"\nLink wali post bahut purani hai, isliye sirf latest "
-                f"{BACKFILL_LIMIT} posts se shuru kar raha hoon."
-            )
+        note = (
+            f"\nRange ke {max(end_id - marker_id + 1, 0)} posts (id {marker_id}–{end_id}) "
+            "destination me aane lagenge, uske baad naye posts auto-forward honge. "
+            "Zyada posts hain to time lagega, beech me band karna ho to "
+            "`/autoforward_stop` bhejo."
+        )
+    elif backfill:
+        last_id = marker_id - 1
+        note = (
+            f"\nPurane lagbhag {max(latest_id - marker_id + 1, 0)} posts "
+            f"(id {marker_id}–{latest_id}) destination me aane lagenge, "
+            "phir naye posts bhi auto-forward honge. Zyada posts hain to "
+            "time lagega aur Telegram beech me wait bhi kara sakta hai — "
+            "bot khud ruk-ruk kar aage badhega, band karna ho to "
+            "`/autoforward_stop` bhejo."
+        )
     else:
         last_id = latest_id
 
@@ -388,6 +432,8 @@ async def _finish_setup(client, message, source_id, marker_id, dest_id, backfill
         "dest_title": getattr(dest_chat, "title", str(dest_chat.id)),
         "last_id": last_id,
         "enabled": True,
+        "end_id": end_id,
+        "skip_to": latest_id if end_id else None,
     }
     await db.set_autoforward(user_id, config)
     await _start_listener(client, user_id, config, session)
@@ -395,7 +441,7 @@ async def _finish_setup(client, message, source_id, marker_id, dest_id, backfill
         "**Auto-forward chalu ho gaya ✅**\n\n"
         f"Source: **{config['source_title']}**\n"
         f"Destination: **{config['dest_title']}**\n"
-        + ("Link wali post se posts aane lagenge." if backfill
+        + ("Purane posts aane lagenge." if (backfill or end_id)
            else "Ab source me jo naya post aayega, wo destination par aa jayega "
                 "(lagbhag 20 second ke andar).")
         + note
@@ -414,11 +460,13 @@ async def autoforward_setup(client: Client, message: Message):
             args = args[:-1]
         if len(args) != 2:
             return await message.reply(USAGE)
+        range_parsed = parse_source_range(args[0])
         parsed = parse_source_link(args[0])
         if not parsed:
             return await message.reply(
                 "Source link galat hai. Private group/channel ki post ka link bhejo, "
-                "jaise `https://t.me/c/1234567890/55`\n\n" + USAGE
+                "jaise `https://t.me/c/1234567890/55` ya range "
+                "`https://t.me/c/1234567890/50-60`\n\n" + USAGE
             )
         dest_id = parse_destination(args[1])
         if dest_id is None:
@@ -427,8 +475,10 @@ async def autoforward_setup(client: Client, message: Message):
                 "ya `@username` bhejo.\n\n" + USAGE
             )
         source_id, marker_id = parsed
+        end_id = range_parsed[2] if range_parsed else None
         return await _finish_setup(
-            client, message, source_id, marker_id, dest_id, backfill
+            client, message, source_id, marker_id, dest_id,
+            backfill or bool(range_parsed), end_id=end_id,
         )
 
     # naya tareeka: pehle destination ID, phir source post ka link
@@ -486,9 +536,9 @@ async def autoforward_setup(client: Client, message: Message):
             "Ab jis private group/channel se auto-forward karna hai, "
             "uski kisi post ka link bhejo:\n"
             "`https://t.me/c/1234567890/55`\n\n"
-            "Link wali post se purane posts bhi chahiye to link ke baad "
-            "`from` likho, jaise:\n"
+            "Purane posts bhi chahiye to link ke baad `from` likho, jaise:\n"
             "`https://t.me/c/1234567890/55 from`\n"
+            "Ya range do, jaise: `https://t.me/c/1234567890/50-60`\n"
             "Setup band karna hai to `/cancel` bhejo.",
         )
         if answer is None:
@@ -501,16 +551,20 @@ async def autoforward_setup(client: Client, message: Message):
         backfill = text.lower().endswith(" from")
         if backfill:
             text = text[:-5].strip()
+        range_parsed = parse_source_range(text)
         parsed = parse_source_link(text)
         if not parsed:
             await answer.reply(
                 "Ye link samajh nahi aaya. Private group/channel ki post ka "
-                "link bhejo, jaise `https://t.me/c/1234567890/55`"
+                "link bhejo, jaise `https://t.me/c/1234567890/55` ya range "
+                "`https://t.me/c/1234567890/50-60`"
             )
             continue
         source_id, marker_id = parsed
+        end_id = range_parsed[2] if range_parsed else None
         return await _finish_setup(
-            client, answer, source_id, marker_id, dest_id, backfill
+            client, answer, source_id, marker_id, dest_id,
+            backfill or bool(range_parsed), end_id=end_id,
         )
     return await message.reply(
         "Source link set nahi hua, setup band kar diya. Dobara `/autoforward` bhejo."

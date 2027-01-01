@@ -35,7 +35,7 @@ __private group/channel ke naye posts apne destination par automatic bhejne ke l
 /autoforward
 ```
 
-__bot pehle destination channel/group ka ID maangega, phir source post ka link. pehle /login usi account se karo jo private group ka member hai, aur destination me bot ko admin banao. link wali post se purane posts bhi chahiye to link ke baad `from` likho (max 100).__
+__bot pehle destination channel/group ka ID maangega, phir source post ka link. pehle /login usi account se karo jo private group ka member hai, aur destination me bot ko admin banao. purane posts chahiye to link ke baad `from` likho, ya range do jaise `https://t.me/c/1234567890/50-60` — range wale posts destination me jayenge.__
 
 __status: /autoforward_status • band karna: /autoforward_stop__
 
